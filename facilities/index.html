@@ -65,9 +65,9 @@
   .stats b{display:block;font:900 30px var(--display);color:var(--green-700);letter-spacing:-.02em}
   .stats span{font-size:14px;color:var(--body)}
 
-  .hero-lado{min-width:0}
-  .hero-video{margin-top:20px;border-radius:var(--radius-lg);overflow:hidden;background:#000;border:1px solid var(--line);box-shadow:0 30px 70px rgba(16,26,20,.12)}
-  .hero-video video{display:block;width:100%;height:auto;aspect-ratio:16/9}
+  .video-sec h2{max-width:780px;margin:0 auto}
+  .video-box{max-width:980px;margin:40px auto 0;border-radius:var(--radius-lg);overflow:hidden;background:#000;box-shadow:0 40px 90px rgba(0,0,0,.45)}
+  .video-box video{display:block;width:100%;height:auto;aspect-ratio:16/9}
   .form-card{background:#fff;border-radius:var(--radius-lg);padding:28px;box-shadow:0 30px 70px rgba(16,26,20,.12);border:1px solid var(--line)}
   .form-card h3{font-size:22px;font-weight:800}
   .form-card .sub{font-size:14.5px;margin:6px 0 18px}
@@ -217,10 +217,16 @@
         <div><b>Sob medida</b><span>sem fórmula pronta</span></div>
       </div>
     </div>
-    <div class="hero-lado">
-      <div class="form-card" id="orcamento"><!--FORM--></div>
-      <div class="hero-video"><video controls playsinline preload="none" poster="/facilities/fiel-2027-capa.jpg" width="1280" height="720" aria-label="Vídeo do Grupo Fiel: 2027 começa com planejamento"><source src="/facilities/fiel-2027.mp4" type="video/mp4"></video></div>
-    </div>
+    <div class="form-card" id="orcamento"><!--FORM--></div>
+  </div>
+</section>
+
+<!-- VIDEO -->
+<section class="block dark video-sec" id="video">
+  <div class="wrap center">
+    <span class="eyebrow">Grupo Fiel</span>
+    <h2>2027 começa com planejamento.</h2>
+    <div class="video-box reveal"><video controls playsinline preload="none" poster="/facilities/fiel-2027-capa.jpg" width="1280" height="720" aria-label="Vídeo do Grupo Fiel: 2027 começa com planejamento"><source src="/facilities/fiel-2027.mp4" type="video/mp4"></video></div>
   </div>
 </section>
 
