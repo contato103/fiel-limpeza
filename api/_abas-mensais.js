@@ -175,33 +175,8 @@ async function criarAbaDoMes(fetchImpl, planilhaId, token, { nome, modelo }) {
   return { sheetId, title: nome, index: 0, rowCount: ate, frozen: modelo.frozen || 0 };
 }
 
-// Grava `campos` ({'nome da coluna em minúsculas': valor}) na aba do mês.
-// Lança erro se não conseguir (quem chama decide a contingência).
-export async function gravarNoMes({ planilhaId, token, campos, agora = new Date(), fetchImpl = fetch }) {
-  const conhecidas = Object.keys(campos);
-  let abas = await listarAbas(fetchImpl, planilhaId, token);
-  let plano = planejar(abas, agora);
-  let alvo = plano.alvo, criada = false;
-
-  if (!alvo) {
-    const cabModelo = await lerCabecalho(fetchImpl, planilhaId, token, plano.criar.modelo.title);
-    if (!cabecalhoDeLeads(cabModelo, conhecidas)) throw new Error(`MODELO_SEM_CABECALHO_DE_LEADS "${plano.criar.modelo.title}"`);
-    try {
-      alvo = await criarAbaDoMes(fetchImpl, planilhaId, token, plano.criar);
-      criada = true;
-    } catch (e) {
-      // Dois leads chegando juntos no dia 1º: o outro criou a aba primeiro.
-      if (e.status !== 400) throw e;
-      abas = await listarAbas(fetchImpl, planilhaId, token);
-      plano = planejar(abas, agora);
-      if (!plano.alvo) throw e;
-      alvo = plano.alvo;
-    }
-  }
-
-  const cabecalho = await lerCabecalho(fetchImpl, planilhaId, token, alvo.title);
-  if (!cabecalhoDeLeads(cabecalho, conhecidas)) throw new Error(`SEM_CABECALHO_DE_LEADS na aba "${alvo.title}"`);
-
+// Insere o lead na linha 2 da aba `alvo`, na ordem do `cabecalho` (minúsculas). Devolve as chaves sem coluna.
+async function inserirNaLinha2({ planilhaId, token, alvo, cabecalho, campos, fetchImpl }) {
   // Texto puro (equivale ao RAW do append): "=IMPORTXML(...)" vira texto, "+55..." não vira número.
   const vazio = v => v === undefined || v === null || v === '';
   const values = cabecalho.map(h => {
@@ -238,6 +213,37 @@ export async function gravarNoMes({ planilhaId, token, campos, agora = new Date(
     console.warn(`[planilha] filtro escondendo linhas na aba "${alvo.title}": gravando sem copiar a validação de Status`);
     await batch(fetchImpl, planilhaId, token, requests.filter(r => !r.copyPaste));
   }
+  return semColuna;
+}
+
+// Grava `campos` ({'nome da coluna em minúsculas': valor}) na aba do mês.
+// Lança erro se não conseguir (quem chama decide a contingência).
+export async function gravarNoMes({ planilhaId, token, campos, agora = new Date(), fetchImpl = fetch }) {
+  const conhecidas = Object.keys(campos);
+  let abas = await listarAbas(fetchImpl, planilhaId, token);
+  let plano = planejar(abas, agora);
+  let alvo = plano.alvo, criada = false;
+
+  if (!alvo) {
+    const cabModelo = await lerCabecalho(fetchImpl, planilhaId, token, plano.criar.modelo.title);
+    if (!cabecalhoDeLeads(cabModelo, conhecidas)) throw new Error(`MODELO_SEM_CABECALHO_DE_LEADS "${plano.criar.modelo.title}"`);
+    try {
+      alvo = await criarAbaDoMes(fetchImpl, planilhaId, token, plano.criar);
+      criada = true;
+    } catch (e) {
+      // Dois leads chegando juntos no dia 1º: o outro criou a aba primeiro.
+      if (e.status !== 400) throw e;
+      abas = await listarAbas(fetchImpl, planilhaId, token);
+      plano = planejar(abas, agora);
+      if (!plano.alvo) throw e;
+      alvo = plano.alvo;
+    }
+  }
+
+  const cabecalho = await lerCabecalho(fetchImpl, planilhaId, token, alvo.title);
+  if (!cabecalhoDeLeads(cabecalho, conhecidas)) throw new Error(`SEM_CABECALHO_DE_LEADS na aba "${alvo.title}"`);
+
+  const semColuna = await inserirNaLinha2({ planilhaId, token, alvo, cabecalho, campos, fetchImpl });
   return { aba: alvo.title, criada, semColuna };
 }
 
@@ -289,6 +295,43 @@ export async function gravarLead({ planilhaId, token, campos, agora = new Date()
     console.error('[planilha] a cópia na contingência falhou:', e.message);
   }
   return { ...gravado, contingencia: true, incompleto: semColuna };
+}
+
+// ── Contrato TEMPORÁRIO (LP Limpadora, pedido de Adaildo em 04/12/2026) ──
+// Fica numa aba própria, nunca a 1ª: a importação do Google (Data Manager) lê só a
+// 1ª aba, e as abas LIMPADORA / LIMPEZA PESADA e o robô semanal leem só as abas
+// "MÊS AAAA". Quem chama não manda CAPI. Se a aba não existir, nasce no fim com o
+// cabeçalho da aba do mês atual. Se falhar, vai para a contingência.
+export const ABA_TEMPORARIOS = 'TEMPORÁRIOS';
+
+export async function gravarTemporario({ planilhaId, token, campos, agora = new Date(), fetchImpl = fetch }) {
+  const conhecidas = Object.keys(campos);
+  try {
+    const abas = await listarAbas(fetchImpl, planilhaId, token);
+    let alvo = abas.find(a => a.title === ABA_TEMPORARIOS);
+    if (!alvo) {
+      const plano = planejar(abas, agora);
+      const ref = plano.alvo || plano.criar.modelo;
+      const d = await chamar(fetchImpl, `${API}/${planilhaId}/values/${intervalo(ref.title, '1:1')}`, token);
+      const cabOriginal = (d.values?.[0] || []).map(String);
+      if (!cabecalhoDeLeads(cabOriginal.map(h => h.toLowerCase().trim()), conhecidas)) throw new Error(`MODELO_SEM_CABECALHO_DE_LEADS "${ref.title}"`);
+      const sheetId = novoSheetId();
+      await batch(fetchImpl, planilhaId, token, [
+        { addSheet: { properties: { sheetId, title: ABA_TEMPORARIOS, index: abas.length, gridProperties: { rowCount: 2, columnCount: Math.max(26, cabOriginal.length), frozenRowCount: 1 }, tabColor: { red: 0.6, green: 0.6, blue: 0.6 } } } },
+        { updateCells: { start: { sheetId, rowIndex: 0, columnIndex: 0 }, rows: [{ values: cabOriginal.map(h => ({ userEnteredValue: { stringValue: h } })) }], fields: 'userEnteredValue' } },
+      ]).catch(e => { if (e.status !== 400) throw e; }); // 400 = outro lead criou a aba junto
+      alvo = (await listarAbas(fetchImpl, planilhaId, token)).find(a => a.title === ABA_TEMPORARIOS);
+      if (!alvo) throw new Error('ABA_TEMPORARIOS_NAO_CRIADA');
+    }
+    const cabecalho = await lerCabecalho(fetchImpl, planilhaId, token, alvo.title);
+    if (!cabecalhoDeLeads(cabecalho, conhecidas)) throw new Error(`SEM_CABECALHO_DE_LEADS na aba "${alvo.title}"`);
+    const semColuna = await inserirNaLinha2({ planilhaId, token, alvo, cabecalho, campos, fetchImpl });
+    return { aba: alvo.title, contingencia: false, incompleto: semColuna.length ? semColuna : undefined };
+  } catch (erro) {
+    console.error('[planilha] temporário: falhou na aba TEMPORÁRIOS, indo para a contingência:', erro.message, JSON.stringify(campos));
+    await gravarContingencia({ planilhaId, token, campos, motivo: `TEMPORÁRIO: ${erro.message}`, fetchImpl });
+    return { aba: ABA_CONTINGENCIA, contingencia: true, erro: erro.message };
+  }
 }
 
 // Health-check SÓ DE LEITURA: onde o próximo lead cairia e o que está estranho.

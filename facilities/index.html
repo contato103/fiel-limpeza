@@ -380,6 +380,11 @@
     <h3>Solicitação recebida.</h3>
     <p>Obrigado. Nossa equipe retornará em breve para agendar a consultoria no local.</p>
   </div>
+  <div class="form-ok form-ok-temp">
+    <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+    <h3>Obrigado pelo interesse!</h3>
+    <p>No momento, a Fiel Limpadora está dando prioridade a contratos anuais de asseio e conservação, mas entraremos em contato caso surja alguma oportunidade.</p>
+  </div>
 </template>
 
 <script>
@@ -470,12 +475,18 @@
       user_agent:navigator.userAgent, language:navigator.language, screen:screen.width+'x'+screen.height,
       timezone:Intl.DateTimeFormat().resolvedOptions().timeZone, utms,
     };
-    if (window.fbq) fbq('track','Lead',{content_name:'Limpadora'},{eventID:event_id});   // dedup com a CAPI
-    (window.dataLayer = window.dataLayer || []).push({event:'lead_limpadora'});
+    // Temporário: a Fiel só atende contrato anual. Fica guardado na aba TEMPORÁRIOS
+    // (a API decide), sem Pixel, sem dataLayer e sem CAPI: não conta como lead nos anúncios.
+    const temporario = /^tempor/i.test(val('contrato'));
+    if (!temporario) {
+      if (window.fbq) fbq('track','Lead',{content_name:'Limpadora'},{eventID:event_id});   // dedup com a CAPI
+      (window.dataLayer = window.dataLayer || []).push({event:'lead_limpadora'});
+    }
     fetch(LEAD_ENDPOINT, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload), keepalive:true}).catch(()=>{});
 
     form.style.display = 'none';
-    form.nextElementSibling.classList.add('show');
+    const ok = form.nextElementSibling, okTemp = ok.nextElementSibling;
+    (temporario ? okTemp : ok).classList.add('show');
   }));
 </script>
 

@@ -1,5 +1,5 @@
 export const config = { runtime: 'edge' };
-import { gravarLead, diagnosticar } from './_abas-mensais.js';
+import { gravarLead, gravarTemporario, diagnosticar } from './_abas-mensais.js';
 
 // Colunas que o health-check exige no cabeçalho da aba do mês (fica vermelho se faltar).
 const COLUNAS_ESPERADAS = ['mês', 'data', 'nome', 'email', 'empresa', 'cnpj', 'telefone', 'cidade', 'serviço', 'segmento',
@@ -198,6 +198,13 @@ async function sendLeadCAPI(d, ip, geo) {
   return { status: res.status };
 }
 
+// Temporário = campo tipo_contrato (LP) ou "Tipo de contrato: Temporário" na mensagem (bot).
+export function ehTemporario(d) {
+  const norm = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  if (norm(d.tipo_contrato).startsWith('temporari')) return true;
+  return /tipo de contrato:\s*temporari/.test(norm(d.mensagem));
+}
+
 export default async function handler(req) {
   const origin = req.headers.get('origin') || '';
   const corsHeaders = getCorsHeaders(origin);
@@ -305,15 +312,22 @@ export default async function handler(req) {
 
     // Aba do mês (linha 2, na ORDEM ATUAL dos cabeçalhos); se falhar, aba
     // "LEADS CONTINGÊNCIA" com o JSON completo. Só lança se as duas falharem.
+    // Contrato TEMPORÁRIO (LP Limpadora e bot): aba "TEMPORÁRIOS", sem CAPI e fora da
+    // importação do Google. A Fiel atende só contrato anual; o temporário fica guardado
+    // para contato se surgir oportunidade (Adaildo, 04/12/2026).
+    const temporario = ehTemporario(d);
     try {
-      await gravarLead({ planilhaId: SPREADSHEET_ID, token, campos: fieldMap });
+      if (temporario) await gravarTemporario({ planilhaId: SPREADSHEET_ID, token, campos: fieldMap });
+      else await gravarLead({ planilhaId: SPREADSHEET_ID, token, campos: fieldMap });
     } catch (sheetErr) {
       console.error('[leads] lead NÃO gravado:', JSON.stringify(fieldMap));
       throw new Error(`SHEETS_FAIL: ${sheetErr.message}`);
     }
 
     // Lead gravado no Sheets. Dispara o CAPI Lead (dedup com o pixel via event_id; não bloqueia se falhar).
-    try { await sendLeadCAPI(d, ip, geo); } catch (e) { console.error('[leads] capi:', e && e.message || e); }
+    if (!temporario) {
+      try { await sendLeadCAPI(d, ip, geo); } catch (e) { console.error('[leads] capi:', e && e.message || e); }
+    }
 
     return new Response(JSON.stringify({ success: true }), {
       status:  200,
